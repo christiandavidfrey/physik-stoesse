@@ -103,6 +103,20 @@ function sgFull(y, w, p, deriv) {
 // Savitzky-Golay: quadratische Anpassung in einem Fenster von w Punkten. Im Innern symmetrisch;
 // am Rand eines Messabschnitts (Datenbeginn/-ende, Lücke unter 0.20 m) wird das Fenster in den Abschnitt
 // hineingeschoben und die Parabel am Randpunkt ausgewertet, damit v und a bis zum letzten Messpunkt reichen.
+// wie sgFull, aber je lückenloser Abschnitt (null = Sensor misst nichts)
+function sgSeg(y, w, p, deriv) {
+  const out = new Array(y.length).fill(null); let s = 0;
+  while (s < y.length) {
+    while (s < y.length && y[s] === null) s++;
+    let e = s; while (e + 1 < y.length && y[e + 1] !== null) e++;
+    const len = e - s + 1, ww = Math.min(w, len % 2 ? len : len - 1);
+    if (s < y.length && ww >= Math.max(9, p + 2)) sgFull(y.slice(s, e + 1), ww, p, deriv).forEach((v, k) => out[s + k] = v);
+    s = e + 1;
+  }
+  return out;
+}
+// Ableitungen wie im Bericht: v = SG-Ableitung von x (21 Pkt, 3. Ordnung), a = SG-Ableitung von v (25 Pkt, 2. Ordnung)
+const vB = x => sgSeg(x, 21, 3, 1), aB = x => sgSeg(vB(x), 25, 2, 1);
 function sg(y, w, deriv) {
   const h = (w - 1) / 2, out = new Array(y.length).fill(null);
   let s = 0;
@@ -137,10 +151,10 @@ async function loadRaw(run) {
   const [, ...rows] = parseCSV(await res.text());
   const t = [], x1 = [], x2 = [];
   rows.forEach(r => { t.push(+r[0]); const q = +r[1]; x1.push(q < X1_MAX ? q : null); const b = +r[2]; x2.push(b > X2_MIN ? b : null); });
-  const v1 = sg(x1, SMOOTH, 1), v2 = sg(x2, SMOOTH, 1), a1 = sg(x1, SMOOTH, 2), a2 = sg(x2, SMOOTH, 2), s1 = sg(x1, SMOOTH, 0), s2 = sg(x2, SMOOTH, 0);
+  const v1 = vB(x1), v2 = vB(x2), a1 = aB(x1), a2 = aB(x2), s1 = sg(x1, SMOOTH, 0), s2 = sg(x2, SMOOTH, 0);
   // Totzone: aufgezeichnete Werte (fester Wert mit Rauschen), nur zur Darstellung
   const z1 = rows.map((r, i) => v1[i] === null ? +r[1] : null), z2 = rows.map((r, i) => v2[i] === null ? +r[2] : null);
-  const z = { x1: z1, x2: z2, v1: sg(z1, SMOOTH, 1), v2: sg(z2, SMOOTH, 1), a1: sg(z1, SMOOTH, 2), a2: sg(z2, SMOOTH, 2) };
+  const z = { x1: z1, x2: z2, v1: vB(z1), v2: vB(z2), a1: aB(z1), a2: aB(z2) };
   const ic = Math.round(run.tc / DT);
   // Abstand der Messpunkte bei Berührung (hängt vom Puffer ab)
   let D = 0, n = 0;
