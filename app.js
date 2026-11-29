@@ -119,6 +119,9 @@ async function loadRaw(run) {
   const t = [], x1 = [], x2 = [];
   rows.forEach(r => { t.push(+r[0]); const q = +r[1]; x1.push(q < X1_MAX ? q : null); const b = +r[2]; x2.push(b > X2_MIN ? b : null); });
   const v1 = sg(x1, SMOOTH, 1), v2 = sg(x2, SMOOTH, 1), a1 = sg(x1, SMOOTH, 2), a2 = sg(x2, SMOOTH, 2), s1 = sg(x1, SMOOTH, 0), s2 = sg(x2, SMOOTH, 0);
+  // Totzone: aufgezeichnete Werte (fester Wert mit Rauschen), nur zur Darstellung
+  const z1 = rows.map(r => +r[1] < X1_MAX ? null : +r[1]), z2 = rows.map(r => +r[2] > X2_MIN ? null : +r[2]);
+  const z = { x1: z1, x2: z2, v1: sg(z1, SMOOTH, 1), v2: sg(z2, SMOOTH, 1), a1: sg(z1, SMOOTH, 2), a2: sg(z2, SMOOTH, 2) };
   const ic = Math.round(run.tc / DT);
   // Abstand der Messpunkte bei Berührung (hängt vom Puffer ab)
   let D = 0, n = 0;
@@ -178,7 +181,7 @@ async function loadRaw(run) {
   if (i0 < 0) x2f.fill(0.28);
   else { const w0 = i0 > 0 ? Math.max(0, v2[i0] ?? 0) : 0; for (let i = i0 - 1; i >= 0; i--) x2f[i] = Math.max(0.14, x2f[i + 1] - w0 * DT); }
   const s2f = sg(x2f, SMOOTH, 0), v2f = sg(x2f, SMOOTH, 1);
-  return rawCache[run.id] = { t, x1, x1f, s1f, v1f, x2, x2f, s2f, v2f, v1, v2, a1, a2, s1, s2, D, lo: t[lo], hi: t[hi], J, amax };
+  return rawCache[run.id] = { t, x1, x1f, s1f, v1f, x2, x2f, s2f, v2f, v1, v2, a1, a2, s1, s2, z, D, lo: t[lo], hi: t[hi], J, amax };
 }
 
 // ===================== Weg-Zeit-Skizzen (Theorie) =====================
@@ -481,6 +484,9 @@ function renderDeriv() {
   const yAx = (title, d, extra = {}) => ({ afterFit: ax => { ax.width = 64; }, grace: '8%', grid: o.grid, ticks: { ...o.ticks, callback: deNum(d) }, border: { display: false }, title: o.axisTitle(title), ...extra });
   const pts = (label, arr, col) => ({ label, data: inWin(arr), backgroundColor: col + 'aa', borderWidth: 0, pointRadius: 1.6, pointHoverRadius: 3 });
   const ln = (label, arr, col) => ({ label, data: inWin(arr), borderColor: col, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3 });
+  // Totzone hell: nur Sensorrauschen, keine Position
+  const zp = (label, arr, col) => ({ label: label + ' (Totzone)', data: inWin(arr), backgroundColor: col + '40', borderWidth: 0, pointRadius: 1.2, pointHoverRadius: 2 });
+  const zl = (label, arr, col) => ({ label: label + ' (Totzone)', data: inWin(arr), borderColor: col + '55', borderWidth: 1.2, pointRadius: 0, pointHoverRadius: 2 });
   // Zeitabschnitte, in denen ein Wagen in der Totzone seines Sensors ist (mind. 0.05 s); nur als Text über den Diagrammen
   const gaps = arr => { const g = []; let i = 0;
     while (i < arr.length) { if (arr[i] !== null) { i++; continue; } let k = i; while (k < arr.length && arr[k] === null) k++;
@@ -492,18 +498,20 @@ function renderDeriv() {
   if (g2.length) parts.push(`Wagen 2 von ${g2.join(' und von ')}`);
   if (g1.length) parts.push(`Wagen 1 von ${g1.join(' und von ')}`);
   $('cutNote').hidden = !parts.length;
-  if (parts.length) $('cutNote').innerHTML = `<span>Näher als 20 cm am Sensor wird nicht gemessen. Hier fehlen ${parts.join(', ')}.</span>`;
-  chart('chX', { type: 'scatter', data: { datasets: [pts('Wagen 1', raw.x1, c1), pts('Wagen 2', raw.x2, c2)] },
+  if (parts.length) $('cutNote').innerHTML = `<span>Näher als 20 cm am Sensor wird nicht gemessen, dort zeigen die hellen Linien nur das Sensorrauschen. Betrifft ${parts.join(', ')}.</span>`;
+  chart('chX', { type: 'scatter', data: { datasets: [zp('Wagen 1', raw.z.x1, c1), zp('Wagen 2', raw.z.x2, c2), pts('Wagen 1', raw.x1, c1), pts('Wagen 2', raw.x2, c2)] },
     options: { ...common, plugins: { legend: { display: false }, tooltip: tip('m', 3) }, scales: { x: xs, y: yAx('x in m', 2, { min: 0, max: 1.2, grace: 0 }) } } });
   legend('lgD', [[shapeSVG.line(c1), 'Wagen 1 (Seite Sensor 1)'], [shapeSVG.line(c2), 'Wagen 2 (Seite Sensor 2)']].concat(ext.length ? [[shapeSVG.line(c2, true), 'Wagen 2 nicht gemessen, angenommen u₂ aus Fit']] : []));
-  chart('chV', { type: 'line', data: { datasets: [ln('Wagen 1', raw.v1, c1), ln('Wagen 2', raw.v2, c2)].concat(ext.length ? [{ label: 'Wagen 2 angenommen', data: ext, borderColor: c2, borderDash: [6, 4], borderWidth: 2, pointRadius: 0, pointHoverRadius: 3 }] : []) },
+  chart('chV', { type: 'line', data: { datasets: [zl('Wagen 1', raw.z.v1, c1), zl('Wagen 2', raw.z.v2, c2), ln('Wagen 1', raw.v1, c1), ln('Wagen 2', raw.v2, c2)].concat(ext.length ? [{ label: 'Wagen 2 angenommen', data: ext, borderColor: c2, borderDash: [6, 4], borderWidth: 2, pointRadius: 0, pointHoverRadius: 3 }] : []) },
     options: { ...common, plugins: { legend: { display: false }, tooltip: tip('m/s', 3) }, scales: { x: xs, y: yAx('v in m/s', 2) } } });
-  chart('chA', { type: 'line', data: { datasets: [ln('Wagen 1', raw.a1, c1), ln('Wagen 2', raw.a2, c2)] },
+  chart('chA', { type: 'line', data: { datasets: [zl('Wagen 1', raw.z.a1, c1), zl('Wagen 2', raw.z.a2, c2), ln('Wagen 1', raw.a1, c1), ln('Wagen 2', raw.a2, c2)] },
     options: { ...common, plugins: { legend: { display: false }, tooltip: tip('m/s²', 2) }, scales: { x: xs, y: yAx('a in m/s²', 1) } } });
   // Kraft F = m·a, Ausschnitt um den Stoss
   const fWin = [Math.max(0, raw.lo - 0.3), Math.min(raw.t[raw.t.length - 1], raw.hi + 0.3)];
   const fData = (arr, m) => arr.map((a, i) => ({ x: raw.t[i], y: a === null ? null : m * a })).filter(p => p.x >= fWin[0] && p.x <= fWin[1]);
   chart('chF', { type: 'line', data: { datasets: [
+      { label: 'Wagen 1 (Totzone)', data: fData(raw.z.a1, run.m1), borderColor: c1 + '55', borderWidth: 1.2, pointRadius: 0, pointHoverRadius: 2 },
+      { label: 'Wagen 2 (Totzone)', data: fData(raw.z.a2, run.m2), borderColor: c2 + '55', borderWidth: 1.2, pointRadius: 0, pointHoverRadius: 2 },
       { label: 'Wagen 1', data: fData(raw.a1, run.m1), borderColor: c1, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3 },
       { label: 'Wagen 2', data: fData(raw.a2, run.m2), borderColor: c2, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3 }] },
     options: { ...common, plugins: { legend: { display: false }, tooltip: tip('N', 2) },
