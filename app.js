@@ -7,13 +7,13 @@
 const $ = id => document.getElementById(id);
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const ok = x => Number.isFinite(x);
-const fmt = (x, d = 3) => ok(x) ? (Math.round(x * 10 ** d) / 10 ** d).toFixed(d).replace('-', '−').replace('.', ',') : '–';
+const fmt = (x, d = 3) => ok(x) ? (Math.round(x * 10 ** d) / 10 ** d).toFixed(d).replace('-', '−') : '–';
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DT = 0.005;           // 200 Hz
 const X2_MIN = 0.199;       // Sensor 2 misst darunter nichts Sinnvolles
 const RAIL2 = 0.01, RAIL1 = 1.19;   // Schienenenden (Anschläge) in Sensorkoordinaten, aus dem Abprallen in Messung 1 geschätzt
-const X1_MAX = 1.021;       // Sensor 1 entsprechend: Wagen 1 näher als ~20 cm an Sensor 1 (Rohwert klebt bei 1,0226 m)
-const SMOOTH = 31;          // Fensterbreite für Ableitungen (31 Punkte = 0,15 s)
+const X1_MAX = 1.021;       // Sensor 1 entsprechend: Wagen 1 näher als ~20 cm an Sensor 1 (Rohwert klebt bei 1.0226 m)
+const SMOOTH = 31;          // Fensterbreite für Ableitungen (31 Punkte = 0.15 s)
 
 document.querySelectorAll('[data-tex]').forEach(el => {
   try { katex.render(el.dataset.tex, el, { displayMode: true, throwOnError: false }); } catch (_) { el.textContent = el.dataset.tex; }
@@ -82,7 +82,7 @@ function parseRuns(text) {
 
 // ===================== Rohdaten & Ableitungen =====================
 // Savitzky-Golay: quadratische Anpassung in einem Fenster von w Punkten. Im Innern symmetrisch;
-// am Rand eines Messabschnitts (Datenbeginn/-ende, Lücke unter 0,20 m) wird das Fenster in den Abschnitt
+// am Rand eines Messabschnitts (Datenbeginn/-ende, Lücke unter 0.20 m) wird das Fenster in den Abschnitt
 // hineingeschoben und die Parabel am Randpunkt ausgewertet, damit v und a bis zum letzten Messpunkt reichen.
 function sg(y, w, deriv) {
   const h = (w - 1) / 2, out = new Array(y.length).fill(null);
@@ -131,7 +131,7 @@ async function loadRaw(run) {
   while (lo > 0 && a1[lo - 1] !== null && Math.abs(a1[lo - 1]) > 0.1 * Math.abs(amax)) lo--;
   while (hi < a1.length - 1 && a1[hi + 1] !== null && Math.abs(a1[hi + 1]) > 0.1 * Math.abs(amax)) hi++;
   let J = 0; for (let i = lo; i < hi; i++) J += (a1[i] + a1[i + 1]) / 2 * DT;   // ∫a1 dt = Δv1
-  // x2 für die Animation lückenlos machen (unter 0,20 m mit letzter Geschwindigkeit weiterführen)
+  // x2 für die Animation lückenlos machen (unter 0.20 m mit letzter Geschwindigkeit weiterführen)
   const x2f = x2.slice(); let last = null, lastV = 0;
   for (let i = 0; i < x2f.length; i++) {
     if (x2[i] !== null) { last = x2[i]; lastV = v2[i] ?? lastV; continue; }
@@ -173,7 +173,7 @@ async function loadRaw(run) {
     const lim = (s1f[i] ?? x1f[i]) - D;
     x2f[i] = inel && t[i] > run.tc ? lim : Math.min(x2f[i], lim);
   }
-  // Startet Wagen 2 unter 0,20 m (fährt aus der Sensor-Totzone heraus), rückwärts mit der ersten gemessenen Geschwindigkeit ergänzen
+  // Startet Wagen 2 unter 0.20 m (fährt aus der Sensor-Totzone heraus), rückwärts mit der ersten gemessenen Geschwindigkeit ergänzen
   const i0 = x2f.findIndex(v => v !== null);
   if (i0 < 0) x2f.fill(0.28);
   else { const w0 = i0 > 0 ? Math.max(0, v2[i0] ?? 0) : 0; for (let i = i0 - 1; i >= 0; i--) x2f[i] = Math.max(0.14, x2f[i + 1] - w0 * DT); }
@@ -400,7 +400,7 @@ const cutPlugin = {
 };
 Chart.register(cutPlugin);
 
-// Schraffiert den Bereich unter 0,20 m: dort messen die Ultraschallsensoren nicht mehr
+// Schraffiert den Bereich unter 0.20 m: dort messen die Ultraschallsensoren nicht mehr
 const zonePlugin = {
   id: 'zone',
   beforeDatasetsDraw(chart, _, o) {
@@ -420,7 +420,7 @@ function chart(id, cfg) { if (charts[id]) charts[id].destroy(); charts[id] = new
 function baseOpts() {
   const ink = css('--ink'), surface = css('--raised'), rule = css('--rule');
   Chart.defaults.font.family = 'Calibri, Carlito, sans-serif'; Chart.defaults.font.size = 13;
-  Chart.defaults.color = css('--muted'); Chart.defaults.borderColor = rule; Chart.defaults.locale = 'de-CH';
+  Chart.defaults.color = css('--muted'); Chart.defaults.borderColor = rule; Chart.defaults.locale = 'en-US';
   return {
     tooltip: { backgroundColor: ink, titleColor: surface, bodyColor: surface, titleFont: { weight: '600', size: 15 }, bodyFont: { size: 14 }, padding: 10, cornerRadius: 4, displayColors: false },
     grid: { color: rule, drawTicks: false }, ticks: { padding: 8 }, anim: reduceMotion ? false : { duration: 400 },
@@ -453,7 +453,7 @@ function renderTable() {
   });
   const PH = RUNS.some(r => r.ph);
   $('massNote').style.display = RUNS.every(r => r.hasMass) && !PH ? 'none' : '';
-  if (PH) $('massNote').innerHTML = '<b>Massen vorläufig.</b> Leicht 100 g, schwer 200 g sind Platzhalter (mit * markiert), bis die gewogenen Werte da sind. Das Verhältnis 1 : 2 passt zu dem, was die Impulserhaltung aus euren Geschwindigkeiten verlangt (Spalte m₂/m₁, Mittel ≈ 1,9); die absoluten Werte sind geschätzt.';
+  if (PH) $('massNote').innerHTML = '<b>Massen vorläufig.</b> Leicht 100 g, schwer 200 g sind Platzhalter (mit * markiert), bis die gewogenen Werte da sind. Das Verhältnis 1 : 2 passt zu dem, was die Impulserhaltung aus euren Geschwindigkeiten verlangt (Spalte m₂/m₁, Mittel ≈ 1.9); die absoluten Werte sind geschätzt.';
 }
 
 function renderOverviewCharts() {
@@ -481,7 +481,7 @@ function renderDeriv() {
   const yAx = (title, d, extra = {}) => ({ afterFit: ax => { ax.width = 64; }, grace: '8%', grid: o.grid, ticks: { ...o.ticks, callback: deNum(d) }, border: { display: false }, title: o.axisTitle(title), ...extra });
   const pts = (label, arr, col) => ({ label, data: inWin(arr), backgroundColor: col + 'aa', borderWidth: 0, pointRadius: 1.6, pointHoverRadius: 3 });
   const ln = (label, arr, col) => ({ label, data: inWin(arr), borderColor: col, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3 });
-  // Zeitabschnitte, in denen ein Wagen in der Totzone seines Sensors ist (mind. 0,05 s); nur als Text über den Diagrammen
+  // Zeitabschnitte, in denen ein Wagen in der Totzone seines Sensors ist (mind. 0.05 s); nur als Text über den Diagrammen
   const gaps = arr => { const g = []; let i = 0;
     while (i < arr.length) { if (arr[i] !== null) { i++; continue; } let k = i; while (k < arr.length && arr[k] === null) k++;
       if (k - i >= 10) { const prev = g[g.length - 1]; if (prev && i - prev[1] < 60) prev[1] = k - 1; else g.push([i, k - 1]); } i = k; }
@@ -513,7 +513,7 @@ function renderDeriv() {
   const area = a => { let J = 0; for (let j = lo; j < hi; j++) { if (a[j] === null || a[j + 1] === null) return NaN; J += (a[j] + a[j + 1]) / 2 * DT; } return J; };
   const J1 = area(raw.a1), J2 = area(raw.a2);
   const dt = raw.hi - raw.lo, M = run.hasMass;
-  const cell = (k, J, dv, m) => `<div class="fig"><div>${k}</div>${ok(J) ? (M ? `<strong>${fmt(m * J, 3)} N·s</strong><small>Δp aus Fits ${fmt(m * dv, 3)} kg·m/s</small>` : `<strong>${fmt(J)} m/s</strong><small>Δv aus Fits ${fmt(dv)} m/s</small>`) : `<strong>–</strong><small>im Stoss teils nicht messbar (unter 0,20 m)</small>`}</div>`;
+  const cell = (k, J, dv, m) => `<div class="fig"><div>${k}</div>${ok(J) ? (M ? `<strong>${fmt(m * J, 3)} N·s</strong><small>Δp aus Fits ${fmt(m * dv, 3)} kg·m/s</small>` : `<strong>${fmt(J)} m/s</strong><small>Δv aus Fits ${fmt(dv)} m/s</small>`) : `<strong>–</strong><small>im Stoss teils nicht messbar (unter 0.20 m)</small>`}</div>`;
   $('dFigures').innerHTML = cell('Kraftstoss ∫F dt, Wagen 1', J1, run.u1 - run.v1, run.m1) + cell('Kraftstoss ∫F dt, Wagen 2', J2, run.u2 - run.v2, run.m2)
     + `<div class="fig"><div>Stossdauer Δt</div><strong>${fmt(dt, 2)} s</strong><small>solange |a₁| über 10 % des Maximums</small></div>`
     + (M ? `<div class="fig"><div>Mittlere Kraft F̄ = Δp₁/Δt</div><strong>${fmt(Math.abs(run.m1 * (run.u1 - run.v1)) / dt, 2)} N</strong><small>grösste Kraft ${fmt(Math.abs(run.m1 * raw.amax), 2)} N (Wagen 1)</small></div>`
@@ -534,7 +534,7 @@ async function selectModelRun(id) {
   if (run.ph) $('modelMassNote').textContent = 'Massen vorläufig (Platzhalter 100 g / 200 g), bis die gewogenen Werte in der CSV stehen.';
   await loadRaw(run); renderModel();
 }
-// Modellparameter je Stossart: k aus der gemessenen Stossdauer (Halbschwingung, 10-%-Schwelle ≈ 0,936·T/2),
+// Modellparameter je Stossart: k aus der gemessenen Stossdauer (Halbschwingung, 10-%-Schwelle ≈ 0.936·T/2),
 // elastisch reine Feder (Berkeley-Madonna-Modell), teilelastisch Feder + Dämpfung c passend zur gemessenen Stosszahl,
 // inelastisch Feder bis zur grössten Stauchung, danach kleben die Wagen (Klett) und fahren gemeinsam weiter.
 function modelParams(run, raw, m1, m2) {
@@ -585,7 +585,7 @@ function renderModel() {
   $('modelE').innerHTML = `Stosszahl gemessen <b>${fmt(Math.max(run.e, 0), 2)}</b>, im Modell <b>${fmt(sim.e, 2)}</b>. Endgeschwindigkeiten im Modell: u₁ = ${fmt(sim.u1, 2)} m/s, u₂ = ${fmt(sim.u2, 2)} m/s (gemessen ${fmt(run.u1, 2)} und ${fmt(run.u2, 2)} m/s).`;
   const meas = arr => arr.map((y, i) => (y === null || i % 2) ? null : { x: raw.t[i], y }).filter(Boolean);
   const xs = { type: 'linear', min: 0, max: raw.t[raw.t.length - 1], grid: o.grid, ticks: { ...o.ticks, stepSize: 0.5, callback: deNum(1) }, title: o.axisTitle('t in s') };
-  // Modell kennt keine Schienenenden: Linie endet, wo der Wagen die Schiene (0 bis 1,2 m) verlässt
+  // Modell kennt keine Schienenenden: Linie endet, wo der Wagen die Schiene (0 bis 1.2 m) verlässt
   const onRail = (arr, key) => { const r = []; for (const p of arr) { if (p[key] < 0 || p[key] > 1.2) break; r.push({ x: p.t, y: p[key] }); } return r; };
   legend('lgMX', [[shapeSVG.dots(c1), 'Wagen 1 gemessen'], [shapeSVG.line(c1), 'Wagen 1 Modell'], [shapeSVG.dots(c2), 'Wagen 2 gemessen'], [shapeSVG.line(c2), 'Wagen 2 Modell']]);
   chart('chMX', { type: 'scatter', data: { datasets: [
