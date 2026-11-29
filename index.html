@@ -388,6 +388,12 @@ html.in-detail{scroll-padding-top:130px}
       <div class="fig"><div>Gesamtimpuls: p → p′</div><strong id="r_p"></strong></div>
     </div>
   </figure>
+  <div class="col sim-only" style="margin-top:48px">
+    <details class="more">
+      <summary>Wie funktioniert die Simulation?</summary>
+      <p>Die gestrichelten Wagen zeigen ein Federmodell nach unserem Berkeley-Madonna-Modell. Es startet 0.3 s vor dem Stoss mit Ort und Geschwindigkeit aus der Messung und mit den gewogenen Massen (291.9 g bzw. 541.4 g). Solange sich die Wagen berühren, wirkt zwischen ihnen eine ideale Feder mit F = k · Eindrückung. Diese Kraft ändert die Impulse beider Wagen gleich stark und in entgegengesetzter Richtung, und daraus werden Geschwindigkeit und Ort in kleinen Zeitschritten berechnet. k ist für jede Messung so gewählt, dass die Stossdauer zur Messung passt. Beim Klett kleben die Wagen ab der grössten Eindrückung zusammen, beim Schaumstoff bremst zusätzlich eine Dämpfung, die auf die gemessene Stosszahl abgestimmt ist. Reibung ist nicht berücksichtigt, deshalb weicht die Simulation nach dem Stoss leicht von der Messung ab. Mehr dazu im Bericht.</p>
+    </details>
+  </div>
 </section>
 
 <section id="ableitung">
@@ -425,8 +431,8 @@ html.in-detail{scroll-padding-top:130px}
       <summary>Annahmen des Modells</summary>
       <ul>
         <li>Kraft nur bei Berührung: F = k·Δ, wobei Δ die Stauchung gegenüber dem Abstand beim Erstkontakt ist (aus der Messung).</li>
-        <li>Keine Reibung, keine Kraft ausserhalb des Stosses, keine Schienenenden.</li>
-        <li>Die reine Feder gibt alle Energie zurück, sagt also immer e = 1 voraus. Mit k = 1000 N/m dauert der Stoss nur Hundertstelsekunden, gemessen sind rund 0.2 s.</li>
+        <li>Keine Reibung, keine Kraft ausserhalb des Stosses. An den Schienenenden bleibt ein Wagen stehen.</li>
+        <li>Die reine Feder gibt alle Energie zurück, sagt also immer e = 1 voraus. k wird für jede Messung so gewählt, dass die Stossdauer zur Messung passt (rund 0.2 s).</li>
         <li>Erweiterung, nicht im Original: eine Dämpfung c, die nur während der Stauchung bremst. Damit lassen sich Schaumstoff und Klett annähern.</li>
         <li>Massen gewogen: leicht 291.9 g, schwer 541.4 g (Wagen mit 2 Zusatzgewichten à 125.2 g).</li>
       </ul>
