@@ -486,6 +486,16 @@ function renderDeriv() {
   const ln = (label, arr, col) => ({ label, data: inWin(arr), borderColor: col, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3 });
   // Totzone: aufgezeichnetes Sensorrauschen nahtlos an die Messwerte anschliessen, eine durchgehende Kurve je Wagen
   const jn = (m, z) => m.map((y, i) => y ?? z[i]);
+  // a, F: am Übergang Messung/Totzone ist die geglättete 2. Ableitung im halben Fenster (15 Punkte) nur konstant (Treppe);
+  // dort linear zwischen den letzten verlässlichen Werten verbinden
+  const jnA = (m, z, h = 15) => { const c = jn(m, z), n = c.length, own = i => m[i] !== null;
+    const edge = c.map((_, i) => { for (let j = Math.max(0, i - h); j <= Math.min(n - 1, i + h); j++) if (own(j) !== own(i)) return true; return false; });
+    for (let i = 0; i < n; i++) if (edge[i]) { let k = i; while (k + 1 < n && edge[k + 1]) k++;
+      if (i > 0 && k < n - 1) for (let j = i; j <= k; j++) c[j] = c[i - 1] + (c[k + 1] - c[i - 1]) * (j - i + 1) / (k - i + 2);
+      i = k; }
+    // am Anfang und Ende der Messung: an den ersten bzw. letzten verlässlichen Wert anschliessen
+    for (let i = 0; i < h; i++) { c[i] = c[h]; c[n - 1 - i] = c[n - 1 - h]; }
+    return c; };
   // grau hinterlegt: Zeitbereiche, in denen mindestens ein Wagen in der Totzone ist (Kurve zeigt dort nur Rauschen)
   const zt = raw.t.map((_, i) => raw.z.v1[i] !== null || raw.z.v2[i] !== null), zb = [];
   for (let i = 0; i < zt.length; i++) if (zt[i]) { let k = i; while (k + 1 < zt.length && zt[k + 1]) k++; zb.push([raw.t[i], raw.t[k]]); i = k; }
@@ -509,14 +519,14 @@ function renderDeriv() {
   legend('lgD', [[shapeSVG.line(c1), 'Wagen 1 (Seite Sensor 1)'], [shapeSVG.line(c2), 'Wagen 2 (Seite Sensor 2)']].concat(ext.length ? [[shapeSVG.line(c2, true), 'Wagen 2 nicht gemessen, angenommen u₂ aus Fit']] : []));
   chart('chV', { plugins: [noise], type: 'line', data: { datasets: [ln('Wagen 1', jn(raw.v1, raw.z.v1), c1), ln('Wagen 2', jn(raw.v2, raw.z.v2), c2)].concat(ext.length ? [{ label: 'Wagen 2 angenommen', data: ext, borderColor: c2, borderDash: [6, 4], borderWidth: 2, pointRadius: 0, pointHoverRadius: 3 }] : []) },
     options: { ...common, plugins: { legend: { display: false }, tooltip: tip('m/s', 3) }, scales: { x: xs, y: yAx('v in m/s', 2) } } });
-  chart('chA', { plugins: [noise], type: 'line', data: { datasets: [ln('Wagen 1', jn(raw.a1, raw.z.a1), c1), ln('Wagen 2', jn(raw.a2, raw.z.a2), c2)] },
+  chart('chA', { plugins: [noise], type: 'line', data: { datasets: [ln('Wagen 1', jnA(raw.a1, raw.z.a1), c1), ln('Wagen 2', jnA(raw.a2, raw.z.a2), c2)] },
     options: { ...common, plugins: { legend: { display: false }, tooltip: tip('m/s²', 2) }, scales: { x: xs, y: yAx('a in m/s²', 1) } } });
   // Kraft F = m·a, Ausschnitt um den Stoss
-  const fWin = [Math.max(0, raw.lo - 0.3), Math.min(raw.t[raw.t.length - 1], raw.hi + 0.3)];
+  const fWin = [Math.max(0, Math.floor((raw.lo - 0.3) * 10) / 10), Math.min(raw.t[raw.t.length - 1], Math.ceil((raw.hi + 0.3) * 10) / 10)];
   const fData = (arr, m) => arr.map((a, i) => ({ x: raw.t[i], y: a === null ? null : m * a })).filter(p => p.x >= fWin[0] && p.x <= fWin[1]);
   chart('chF', { plugins: [noise], type: 'line', data: { datasets: [
-      { label: 'Wagen 1', data: fData(jn(raw.a1, raw.z.a1), run.m1), borderColor: c1, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3 },
-      { label: 'Wagen 2', data: fData(jn(raw.a2, raw.z.a2), run.m2), borderColor: c2, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3 }] },
+      { label: 'Wagen 1', data: fData(jnA(raw.a1, raw.z.a1), run.m1), borderColor: c1, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3 },
+      { label: 'Wagen 2', data: fData(jnA(raw.a2, raw.z.a2), run.m2), borderColor: c2, borderWidth: 2, pointRadius: 0, pointHoverRadius: 3 }] },
     options: { ...common, plugins: { legend: { display: false }, tooltip: tip('N', 2) },
       scales: { x: { type: 'linear', min: fWin[0], max: fWin[1], grid: o.grid, ticks: { ...o.ticks, stepSize: 0.1, callback: deNum(1) }, title: o.axisTitle('t in s') }, y: yAx('F in N', 1) } } });
   // Kraftstoss je Wagen: m · Fläche unter a(t) im Stoss gegen Δp = m·Δv aus den Fits
