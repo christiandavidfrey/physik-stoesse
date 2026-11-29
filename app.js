@@ -715,12 +715,12 @@ async function renderTables() {
   H.push(tbl('tC', 'Tabelle C: Kinetische Energie vor und nach dem Stoss', 'Kinetische Energie beider Wagen in mJ.',
     ['Nr.', 'Stossart', 'Aufbau', 'E vor', 'E nach'],
     runs.map(r => [...base(r), f(r.E0 * 1000, 1), f(r.E1 * 1000, 1)])));
-  H.push(tbl('tD', 'Tabelle D: Kraftstoss, Stossdauer und Kraft', 'Kraftstoss von Wagen 1 im Vergleich zur Impulsänderung aus den Fits.',
-    ['Nr.', 'Stossart', 'Aufbau', '∫F₁ dt / N·s', 'Δp₁ / kg·m/s', 'Δt / s', 'F̄ / N', 'F_max / N'],
+  H.push(tbl('tD', 'Tabelle D: Kraftstoss und Kraft', 'Kraftstoss von Wagen 1 im Vergleich zur Impulsänderung aus den Fits.',
+    ['Nr.', 'Stossart', 'Aufbau', '∫F₁ dt / N·s', 'Δp₁ / kg·m/s', 'F̄ / N', 'F_max / N'],
     runs.map(r => { const raw = raws[r.id], lo = Math.round(raw.lo / DT), hi = Math.round(raw.hi / DT);
       const area = a => { let J = 0; for (let j = lo; j < hi; j++) { if (a[j] === null || a[j + 1] === null) return NaN; J += (a[j] + a[j + 1]) / 2 * DT; } return J; };
       const J1 = r.m1 * area(raw.a1), J2 = r.m2 * area(raw.a2), d1 = r.m1 * (r.u1 - r.v1), d2 = r.m2 * (r.u2 - r.v2), dt = raw.hi - raw.lo;
-      return [...base(r), f(J1), f(d1), f(dt, 2), f(Math.abs(d1) / dt, 2), f(Math.abs(r.m1 * raw.amax), 2)]; })));
+      return [...base(r), f(J1), f(d1), f(Math.abs(d1) / dt, 2), f(Math.abs(r.m1 * raw.amax), 2)]; })));
   H.push(tbl('tE', 'Tabelle E: Vergleich mit der Theorie', 'Geschwindigkeiten nach dem Stoss, gemessen und nach Theorie, in m/s. Für den teilelastischen Stoss gibt es keine eindeutige Vorhersage, er fehlt hier.',
     ['Nr.', 'Stossart', 'Aufbau', 'u₁ gemessen', 'u₁ Theorie', 'u₂ gemessen', 'u₂ Theorie'],
     runs.filter(r => r.T.key !== 'teilelastisch').map(r => { const M = r.m1 + r.m2, P = r.p0; let t1 = NaN, t2 = NaN;
