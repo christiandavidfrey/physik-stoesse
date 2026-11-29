@@ -80,10 +80,43 @@ function parseRuns(text) {
   });
 }
 
+// Savitzky-Golay wie scipy.signal.savgol_filter (mode 'interp') für lückenlose Reihen: Polynom der Ordnung p
+// über w Punkte, ausgewertet in der Mitte bzw. am Rand im ersten/letzten Fenster. Für die Kraftauswertung wie im Bericht.
+function sgFull(y, w, p, deriv) {
+  const h = (w - 1) / 2, n = y.length, out = new Array(n).fill(0);
+  // Koeffizienten c[pos][j]: Ableitung an Position pos (−h..h) aus den w Werten
+  const A = []; for (let j = -h; j <= h; j++) { const r = []; for (let q = 0; q <= p; q++) r.push(j ** q); A.push(r); }
+  const AtA = [...Array(p + 1)].map((_, a) => [...Array(p + 1)].map((_, b) => A.reduce((s, r) => s + r[a] * r[b], 0)));
+  const inv = (M => { const m = M.length, X = M.map((r, i) => [...r, ...[...Array(m)].map((_, j) => +(i === j))]);
+    for (let c = 0; c < m; c++) { let piv = c; for (let r = c + 1; r < m; r++) if (Math.abs(X[r][c]) > Math.abs(X[piv][c])) piv = r; [X[c], X[piv]] = [X[piv], X[c]];
+      const d = X[c][c]; for (let k = 0; k < 2 * m; k++) X[c][k] /= d;
+      for (let r = 0; r < m; r++) if (r !== c) { const f = X[r][c]; for (let k = 0; k < 2 * m; k++) X[r][k] -= f * X[c][k]; } }
+    return X.map(r => r.slice(m)); })(AtA);
+  const coef = pos => A.map(r => { let s = 0; for (let q = deriv; q <= p; q++) { let fq = 1; for (let k = 0; k < deriv; k++) fq *= q - k;
+    let b = 0; for (let a = 0; a <= p; a++) b += inv[q][a] * r[a]; s += fq * pos ** (q - deriv) * b; } return s / DT ** deriv; });
+  const cc = coef(0), edge = {}; for (let pos = -h; pos <= h; pos++) edge[pos] = coef(pos);
+  for (let i = 0; i < n; i++) { let c0 = i < h ? h : i > n - 1 - h ? n - 1 - h : i, c = c0 === i ? cc : edge[i - c0], s = 0;
+    for (let j = 0; j < w; j++) s += c[j] * y[c0 - h + j]; out[i] = s; }
+  return out;
+}
 // ===================== Rohdaten & Ableitungen =====================
 // Savitzky-Golay: quadratische Anpassung in einem Fenster von w Punkten. Im Innern symmetrisch;
 // am Rand eines Messabschnitts (Datenbeginn/-ende, Lücke unter 0.20 m) wird das Fenster in den Abschnitt
 // hineingeschoben und die Parabel am Randpunkt ausgewertet, damit v und a bis zum letzten Messpunkt reichen.
+// wie sgFull, aber je lückenloser Abschnitt (null = Sensor misst nichts)
+function sgSeg(y, w, p, deriv) {
+  const out = new Array(y.length).fill(null); let s = 0;
+  while (s < y.length) {
+    while (s < y.length && y[s] === null) s++;
+    let e = s; while (e + 1 < y.length && y[e + 1] !== null) e++;
+    const len = e - s + 1, ww = Math.min(w, len % 2 ? len : len - 1);
+    if (s < y.length && ww >= Math.max(9, p + 2)) sgFull(y.slice(s, e + 1), ww, p, deriv).forEach((v, k) => out[s + k] = v);
+    s = e + 1;
+  }
+  return out;
+}
+// Ableitungen wie im Bericht: v = SG-Ableitung von x (21 Pkt, 3. Ordnung), a = SG-Ableitung von v (25 Pkt, 2. Ordnung)
+const vB = x => sgSeg(x, 21, 3, 1), aB = x => sgSeg(vB(x), 25, 2, 1);
 function sg(y, w, deriv) {
   const h = (w - 1) / 2, out = new Array(y.length).fill(null);
   let s = 0;
@@ -118,22 +151,28 @@ async function loadRaw(run) {
   const [, ...rows] = parseCSV(await res.text());
   const t = [], x1 = [], x2 = [];
   rows.forEach(r => { t.push(+r[0]); const q = +r[1]; x1.push(q < X1_MAX ? q : null); const b = +r[2]; x2.push(b > X2_MIN ? b : null); });
-  const v1 = sg(x1, SMOOTH, 1), v2 = sg(x2, SMOOTH, 1), a1 = sg(x1, SMOOTH, 2), a2 = sg(x2, SMOOTH, 2), s1 = sg(x1, SMOOTH, 0), s2 = sg(x2, SMOOTH, 0);
+  const v1 = vB(x1), v2 = vB(x2), a1 = aB(x1), a2 = aB(x2), s1 = sg(x1, SMOOTH, 0), s2 = sg(x2, SMOOTH, 0);
   // Totzone: aufgezeichnete Werte (fester Wert mit Rauschen), nur zur Darstellung
   const z1 = rows.map((r, i) => v1[i] === null ? +r[1] : null), z2 = rows.map((r, i) => v2[i] === null ? +r[2] : null);
-  const z = { x1: z1, x2: z2, v1: sg(z1, SMOOTH, 1), v2: sg(z2, SMOOTH, 1), a1: sg(z1, SMOOTH, 2), a2: sg(z2, SMOOTH, 2) };
+  const z = { x1: z1, x2: z2, v1: vB(z1), v2: vB(z2), a1: aB(z1), a2: aB(z2) };
   const ic = Math.round(run.tc / DT);
   // Abstand der Messpunkte bei Berührung (hängt vom Puffer ab)
   let D = 0, n = 0;
   for (let i = ic - 2; i <= ic + 2; i++) if (x2[i] !== null && x1[i] !== null) { D += x1[i] - x2[i]; n++; }
   D = n ? D / n : 0.45;
-  // Stossfenster aus a1(t): um das Maximum, solange |a| > 10 % davon
+  // Stossfenster wie im Bericht: Filter auf die ungeschnittenen Rohdaten, v = SG-Ableitung von x (21 Pkt),
+  // a = SG-Ableitung von v (25 Pkt), F = m·a. Spitze von |F₁| im gültigen Sensorbereich (x1 < 1.015 m, x2 > 0.20 m),
+  // Stossdauer solange |F₁| > 20 % der Spitze. Gilt für Stossdauer, Kraftstoss und F_max.
+  const xr1 = rows.map(r => +r[1]), xr2 = rows.map(r => +r[2]);
+  const aB1 = sgFull(sgFull(xr1, 21, 3, 1), 25, 2, 1), aB2 = sgFull(sgFull(xr2, 21, 3, 1), 25, 2, 1);
   let ip = ic, amax = 0;
-  for (let i = Math.round((run.tc - 0.2) / DT); i < Math.round((run.tc + 0.4) / DT); i++) if (a1[i] !== null && Math.abs(a1[i]) > Math.abs(amax)) { amax = a1[i]; ip = i; }
+  for (let i = Math.max(0, Math.round((run.tc - 0.4) / DT)); i < Math.min(t.length, Math.round((run.tc + 0.6) / DT)); i++)
+    if (xr1[i] < 1.015 && xr2[i] > 0.20 && Math.abs(aB1[i]) > Math.abs(amax)) { amax = aB1[i]; ip = i; }
   let lo = ip, hi = ip;
-  while (lo > 0 && a1[lo - 1] !== null && Math.abs(a1[lo - 1]) > 0.1 * Math.abs(amax)) lo--;
-  while (hi < a1.length - 1 && a1[hi + 1] !== null && Math.abs(a1[hi + 1]) > 0.1 * Math.abs(amax)) hi++;
-  let J = 0; for (let i = lo; i < hi; i++) J += (a1[i] + a1[i + 1]) / 2 * DT;   // ∫a1 dt = Δv1
+  while (lo > 0 && Math.abs(aB1[lo - 1]) > 0.2 * Math.abs(amax)) lo--;
+  while (hi < aB1.length - 1 && Math.abs(aB1[hi + 1]) > 0.2 * Math.abs(amax)) hi++;
+  lo = Math.max(0, lo - 1); hi = Math.min(aB1.length - 1, hi + 1);   // wie im Bericht: Intervall von erstem bis letztem Punkt unter der Schwelle
+  let J = 0; for (let i = lo; i < hi; i++) J += (aB1[i] + aB1[i + 1]) / 2 * DT;   // ∫a1 dt = Δv1
   // x2 für die Animation lückenlos machen (unter 0.20 m mit letzter Geschwindigkeit weiterführen)
   const x2f = x2.slice(); let last = null, lastV = 0;
   for (let i = 0; i < x2f.length; i++) {
@@ -181,7 +220,7 @@ async function loadRaw(run) {
   if (i0 < 0) x2f.fill(0.28);
   else { const w0 = i0 > 0 ? Math.max(0, v2[i0] ?? 0) : 0; for (let i = i0 - 1; i >= 0; i--) x2f[i] = Math.max(0.14, x2f[i + 1] - w0 * DT); }
   const s2f = sg(x2f, SMOOTH, 0), v2f = sg(x2f, SMOOTH, 1);
-  return rawCache[run.id] = { t, x1, x1f, s1f, v1f, x2, x2f, s2f, v2f, v1, v2, a1, a2, s1, s2, z, D, lo: t[lo], hi: t[hi], J, amax };
+  return rawCache[run.id] = { t, x1, x1f, s1f, v1f, x2, x2f, s2f, v2f, v1, v2, a1, a2, s1, s2, z, D, aB1, aB2, lo: t[lo], hi: t[hi], J, amax };
 }
 
 // ===================== Weg-Zeit-Skizzen (Theorie) =====================
@@ -532,11 +571,11 @@ function renderDeriv() {
   // Kraftstoss je Wagen: m · Fläche unter a(t) im Stoss gegen Δp = m·Δv aus den Fits
   const lo = Math.round(raw.lo / DT), hi = Math.round(raw.hi / DT);
   const area = a => { let J = 0; for (let j = lo; j < hi; j++) { if (a[j] === null || a[j + 1] === null) return NaN; J += (a[j] + a[j + 1]) / 2 * DT; } return J; };
-  const J1 = area(raw.a1), J2 = area(raw.a2);
+  const J1 = area(raw.aB1), J2 = area(raw.aB2);
   const dt = raw.hi - raw.lo, M = run.hasMass;
   const cell = (k, J, dv, m) => `<div class="fig"><div>${k}</div>${ok(J) ? (M ? `<strong>${fmt(m * J, 3)} N·s</strong><small>Δp aus Fits ${fmt(m * dv, 3)} kg·m/s</small>` : `<strong>${fmt(J)} m/s</strong><small>Δv aus Fits ${fmt(dv)} m/s</small>`) : `<strong>–</strong><small>im Stoss teils nicht messbar (unter 0.20 m)</small>`}</div>`;
   $('dFigures').innerHTML = cell('Kraftstoss ∫F dt, Wagen 1', J1, run.u1 - run.v1, run.m1) + cell('Kraftstoss ∫F dt, Wagen 2', J2, run.u2 - run.v2, run.m2)
-    + `<div class="fig"><div>Stossdauer Δt</div><strong>${fmt(dt, 2)} s</strong><small>solange |a₁| über 10 % des Maximums</small></div>`
+    + `<div class="fig"><div>Stossdauer Δt</div><strong>${fmt(dt, 2)} s</strong><small>solange |F₁| über 20 % des Maximums</small></div>`
     + (M ? `<div class="fig"><div>Mittlere Kraft F̄ = Δp₁/Δt</div><strong>${fmt(Math.abs(run.m1 * (run.u1 - run.v1)) / dt, 2)} N</strong><small>grösste Kraft ${fmt(Math.abs(run.m1 * raw.amax), 2)} N (Wagen 1)</small></div>`
          : `<div class="fig"><div>Grösste Beschleunigung Wagen 1</div><strong>${fmt(Math.abs(raw.amax), 1)} m/s²</strong><small>im Stoss</small></div>`);
 }
@@ -555,12 +594,12 @@ async function selectModelRun(id) {
   if (run.ph) $('modelMassNote').textContent = 'Massen vorläufig (Platzhalter 100 g / 200 g), bis die gewogenen Werte in der CSV stehen.';
   await loadRaw(run); renderModel();
 }
-// Modellparameter je Stossart: k aus der gemessenen Stossdauer (Halbschwingung, 10-%-Schwelle ≈ 0.936·T/2),
+// Modellparameter je Stossart: k aus der gemessenen Stossdauer (Halbschwingung, 20-%-Schwelle ≈ 0.872·T/2),
 // elastisch reine Feder (Berkeley-Madonna-Modell), teilelastisch Feder + Dämpfung c passend zur gemessenen Stosszahl,
 // inelastisch Feder bis zur grössten Stauchung, danach kleben die Wagen (Klett) und fahren gemeinsam weiter.
 function modelParams(run, raw, m1, m2) {
   const mu = m1 * m2 / (m1 + m2), dt = Math.max(0.05, raw.hi - raw.lo);
-  const k = mu * (0.936 * Math.PI / dt) ** 2;
+  const k = mu * (0.872 * Math.PI / dt) ** 2;
   const mode = run.T.key === 'inelastisch' ? 'stick' : 'spring';
   let c = 0;
   if (run.T.key === 'teilelastisch' && ok(run.e)) {
@@ -740,7 +779,7 @@ async function renderTables() {
     ['Nr.', 'Stossart', 'Aufbau', '∫F₁ dt / N·s', 'Δp₁ / kg·m/s', 'Δt / s', 'F̄ / N', 'F_max / N'],
     runs.map(r => { const raw = raws[r.id], lo = Math.round(raw.lo / DT), hi = Math.round(raw.hi / DT);
       const area = a => { let J = 0; for (let j = lo; j < hi; j++) { if (a[j] === null || a[j + 1] === null) return NaN; J += (a[j] + a[j + 1]) / 2 * DT; } return J; };
-      const J1 = r.m1 * area(raw.a1), J2 = r.m2 * area(raw.a2), d1 = r.m1 * (r.u1 - r.v1), d2 = r.m2 * (r.u2 - r.v2), dt = raw.hi - raw.lo;
+      const J1 = r.m1 * area(raw.aB1), J2 = r.m2 * area(raw.aB2), d1 = r.m1 * (r.u1 - r.v1), d2 = r.m2 * (r.u2 - r.v2), dt = raw.hi - raw.lo;
       return [...base(r), f(J1), f(d1), f(dt, 2), f(Math.abs(d1) / dt, 2), f(Math.abs(r.m1 * raw.amax), 2)]; })));
   H.push(tbl('tE', 'Tabelle E: Vergleich mit der Theorie', 'Geschwindigkeiten nach dem Stoss, gemessen und nach Theorie, in m/s. Für den teilelastischen Stoss gibt es keine eindeutige Vorhersage, er fehlt hier.',
     ['Nr.', 'Stossart', 'Aufbau', 'u₁ gemessen', 'u₁ Theorie', 'u₂ gemessen', 'u₂ Theorie'],
