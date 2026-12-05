@@ -671,7 +671,10 @@ function renderModel() {
 let SEL = null, lastRun = null;
 function openRun(id) { history.pushState(null, '', '#m' + id); route(true); }
 function showTable() { history.pushState(null, '', location.pathname + location.search); route(true); }
+// Besucherstatistik: Ansichtswechsel (#m<nr>, Tabelle) als Seitenaufruf zählen, falls GoatCounter geladen ist
+function track() { if (window.goatcounter && window.goatcounter.count) window.goatcounter.count({ path: location.pathname + location.hash }); }
 function route(nav) {
+  if (nav) track();
   const id = (location.hash.match(/^#m([\d.]+)$/) || [])[1], run = RUNS.find(r => r.id === id);
   const tabs = !run && location.hash === '#tabellen';
   $('viewTables').hidden = !tabs;
@@ -706,7 +709,7 @@ async function selectRun(id) {
   const k = ORDER.indexOf(run), prev = ORDER[k - 1], next = ORDER[k + 1];
   $('dhTitle').textContent = `Stoss ${run.id}`;
   $('dhInfo').innerHTML = `${run.T.label}, beide Wagen mit ${run.T.puffer}, ${AUFBAU_TEXT[run.aufbau] || run.aufbau}. ${run.hasMass ? `m₁ = ${fmt(run.m1 * 1000, 1)} g, m₂ = ${fmt(run.m2 * 1000, 1)} g${run.ph ? ' <span class="missing">(vorläufig)</span>' : ''}` : '<span class="missing">Massen fehlen noch</span>'}`;
-  const nb = (b, r, txt) => { b.disabled = !r; b.textContent = r ? txt(r.id) : txt('').trim(); b.onclick = r ? () => { history.replaceState(null, '', '#m' + r.id); selectRun(r.id); } : null; };
+  const nb = (b, r, txt) => { b.disabled = !r; b.textContent = r ? txt(r.id) : txt('').trim(); b.onclick = r ? () => { history.replaceState(null, '', '#m' + r.id); track(); selectRun(r.id); } : null; };
   nb($('prevBtn'), prev, i => `‹ ${i}`); nb($('nextBtn'), next, i => `${i} ›`);
   const raw = await loadRaw(run); if (SEL !== run) return;
   ani.model = null; ani.run = run; ani.raw = raw;
